@@ -1,5 +1,23 @@
 module MarkovBlankets
 
-# Write your package code here.
+using LinearAlgebra, FastLapackInterface
+using Statistics, StatsFuns
+using OhMyThreads, ProgressMeter
+using Base.Threads: nthreads
 
+include("QR.jl")
+include("CondIndTest.jl")
+include("iamb.jl")
+
+export 
+    CachedQR,
+    solve!,
+    solution,
+    getResiduals,
+    householderReflector,
+
+    corzeromean,
+    correlationTest,
+
+    fastiamb
 end
