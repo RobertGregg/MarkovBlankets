@@ -5,7 +5,7 @@ using LinearAlgebra, Statistics, Random
 using BenchmarkTools
 using RData
 
-BLAS.set_num_threads(1)
+BLAS.set_num_threads(14)
 
 @testset "Initializing Solver" begin
     
@@ -110,6 +110,6 @@ mbs = fastiamb(betas; α=1e-5)
 
 
 n = 1000
-k = 50000
+k = 1000
 data = rand(n,k)
-fastiamb(data; α=1e-5, showProgress=false, verbose=true)
+mbs = fastiamb(data; α=0.01, parallel=false, showProgress=true, verbose=false)

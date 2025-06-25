@@ -7,6 +7,7 @@ using Base.Threads: nthreads
 
 include("QR.jl")
 include("CondIndTest.jl")
+include("OptionsContainer.jl")
 include("iamb.jl")
 
 export 

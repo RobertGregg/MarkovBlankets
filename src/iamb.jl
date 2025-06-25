@@ -2,72 +2,6 @@
 #This is the "fast" version which adds multiple top variables into the markov blanket in the hope that fewer conditional independence tests will be performed.
 
 ##################################################################
-# Struct to hold data, markovBlanket, and options
-##################################################################
-struct DataViewer{Q,V,D,T}
-
-    linsolve::Q
-
-    markovBlanket::V
-    notMarkovBlanket::V
-    topCandidates::D
-    
-    targetIndex::Int
-
-    α::T
-    maxMB::Int
-    growthStepSize::Int
-
-end
-
-
-function DataViewer(data::AbstractMatrix{T}, targetIndex, α, maxMB, growthStepSize) where T
-    
-
-    markovBlanket = sizehint!(Int[],size(data,2))
-    notMarkovBlanket = collect(axes(data,2))
-    topCandidates = sizehint!(Dict{Int,T}(), growthStepSize)
-
-    linsolve = CachedQR(data; cacheSize = maxMB)
-
-    return DataViewer(
-        linsolve,
-
-        markovBlanket,
-        notMarkovBlanket,
-        topCandidates,
-
-        targetIndex,
-
-        α,
-        maxMB,
-        growthStepSize
-        )
-end
-
-
-target(dv) = view(dv.linsolve.data, :, dv.targetIndex)
-candidateIndices(dv) = Iterators.filter(!isequal(dv.targetIndex), dv.notMarkovBlanket)
-
-
-function addMB(dv, candidate)
-
-    insert!(dv.markovBlanket, searchsortedfirst(dv.markovBlanket, candidate), candidate)
-    deleteat!(dv.notMarkovBlanket, searchsortedfirst(dv.notMarkovBlanket, candidate))
-    
-    return nothing
-end
-
-
-function removeMB(dv, candidate)
-        
-    insert!(dv.notMarkovBlanket, searchsortedfirst(dv.notMarkovBlanket, candidate), candidate)
-    deleteat!(dv.markovBlanket, searchsortedfirst(dv.markovBlanket, candidate))
-
-    return nothing
-end
-
-##################################################################
 # Main Function
 ##################################################################
 
@@ -84,7 +18,7 @@ Options:
     - growthStepSize: maximum number of variables added each iteration.
     - verbose: print information about status of algorithm.
     - showProgress: display a progress bar.
-    - parallel: use multi-threading 
+    - parallel: use multi-threading
 """
 function fastiamb(data::AbstractMatrix{T};
     α=0.05,
@@ -111,22 +45,48 @@ function fastiamb(data::AbstractMatrix{T};
     
     
     if parallel
+
+        dvType = typeof(DataViewer(rand(2,2), 1, α, maxMB, growthStepSize))
+
+        #Use the maximum number of threads available 
+        nbuffers = nthreads()
+
+        #Create Channels based on the number of threads
+        channel = Channel{dvType}(nbuffers)
+
+        #Put the buffer into each channel
+        foreach(1:nbuffers) do _
+            put!(channel,  DataViewer(data, 1, α, maxMB, growthStepSize))
+        end
         
-        #TODO Use a Channel so you're not recreating dv every time, remove targetIndex from DataViewer
         return tmap(Vector{Int},1:k) do targetIndex
+
+            #increment the progress meter
             next!(p)
-            dv = DataViewer(data, targetIndex, α, maxMB, growthStepSize)
+
+            #Take a buffer and set the target index
+            dv = take!(channel)
+            dv.targetIndex = targetIndex
+            
+            
             GrowingPhase!(dv; verbose)
-            ShrinkingPhase!(dv; verbose)
+            mb = ShrinkingPhase!(dv; verbose)
+            
+            #Put the buffer back
+            put!(channel, dv)
+            
+            copy(mb)
         end
         
     else
+
         
         return map(1:k) do targetIndex
             next!(p)
             dv = DataViewer(data, targetIndex, α, maxMB, growthStepSize)
             GrowingPhase!(dv; verbose)
-            ShrinkingPhase!(dv; verbose)
+            mb = ShrinkingPhase!(dv; verbose)
+            copy(mb)
         end
 
     end
