@@ -15,7 +15,6 @@ export
     solve!,
     solution,
     getResiduals,
-    householderReflector,
 
     corzeromean,
     correlationTest,

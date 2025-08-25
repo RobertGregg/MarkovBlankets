@@ -3,9 +3,9 @@ using MarkovBlankets
 using Test
 using LinearAlgebra, Statistics, Random
 using BenchmarkTools
-using RData
+using RData, DataFrames
 
-BLAS.set_num_threads(14)
+BLAS.set_num_threads(1)
 
 @testset "Initializing Solver" begin
     
@@ -29,32 +29,6 @@ BLAS.set_num_threads(14)
     @test iszero(@allocated solve!(linsolve, Ai, Bi))
     @test_throws "System will be underdetermined" solve!(linsolve,collect(1:7),Bi)
 
-    # addcolumn(linsolve,10,:Ai)
-    
-    # @test all(solution(linsolve) .≈ view(data,:,[1,2,10]) \ view(data,:,[3,4]))
-    
-    # addcolumn(linsolve,7,:Bi)
-
-    # @test all(solution(linsolve) .≈ view(data,:,[1,2,10]) \ view(data,:,[3,4,7]))
-    
-    # deletecolumn(linsolve, 1, :Ai)
-
-    # @test all(solution(linsolve) .≈ view(data,:,[2,10]) \ view(data,:,[3,4,7]))
-end
-
-@testset "Householder Refection" begin
-    
-    #Example of Householder
-    x = rand(5)
-    v = similar(x)
-    
-    β = householderReflector(v,x)
-    
-    P = I - β*v*v'
-    
-    h = P*x
-    @test all(i -> isapprox(i,0,atol=1e-12), h[2:end])
-    
 end
 
 
@@ -75,41 +49,67 @@ end
 end
 
 
+#Big test example for accuracy
 
+# Variables: A, B, C, D, E, F
 
-n = 1000
-k = 1000
-data = rand(n,k)
-mbs = fastiamb(data)
+# Edges:
+#  A → C, B → C (collider at C)
+#  C → D, A → D
+#  B → E, C → E
+#  D → F, E → F
 
-Ai = collect(1:2:300)
-Bi = collect(500:2:1000)
+#Equations
+# A = ε_A
+# B = ε_B
+# C = 0.7A + 0.6B + ε_C
+# D = 0.5C + 0.4A + ε_D
+# E = 0.6C + 0.5B + ε_E
+# F = 0.8D + 0.7E + ε_F
 
-A = view(data,:,Ai)
-B = view(data,:,Bi)
+#Markov Blankets
+# MB(A) = { B, C, D }
+# MB(B) = { A, C, E}
+# MB(C) = { A, B, D, E }
+# MB(D) = { A, C, E, F }
+# MB(E) = { B, C, D, F }
+# MB(F) = { D, E }
 
-linsolve = CachedQR(data, Ai, Bi)
+function simulate_sem(n)
+    A = zeros(n)
+    B = zeros(n)
+    C = zeros(n)
+    D = zeros(n)
+    E = zeros(n)
+    F = zeros(n)
+    
+    for i in 1:n
+        ε_A, ε_B, ε_C, ε_D, ε_E, ε_F = randn(6)
+        
+        A[i] = ε_A
+        B[i] = ε_B
+        C[i] = 0.7A[i] + 0.6B[i] + ε_C
+        D[i] = 0.5C[i] + 0.4A[i] + ε_D
+        E[i] = 0.6C[i] + 0.5B[i] + ε_E
+        F[i] = 0.8D[i] + 0.7E[i] + ε_F
+    end
+    
+    return DataFrame(A=A, B=B, C=C, D=D, E=E, F=F)
+end
 
-@benchmark solve!($linsolve)
-@benchmark $A\$B
+@testset "Conditional Independence" begin
+    Random.seed!(2)
+    df = simulate_sem(1000)
+    mbs = fastiamb(Matrix(df); α=1e-7)
 
-
-@profview solve!(linsolve)
-@profview A\B
-
-
-
-betas = load("../../Projects/Methylation_Project/data/output/betasMatrix.rds")
-
-mbs = fastiamb(betas; α=1e-5)
-
-
-@profview fastiamb(data)
-
-@profview_allocs fastiamb(data;parallel=false) sample_rate=0.1
-
-
-n = 1000
-k = 1000
-data = rand(n,k)
-mbs = fastiamb(data; α=0.01, parallel=false, showProgress=true, verbose=false)
+    mbsTrue = [
+        [2, 3, 4],
+        [1, 3, 5],
+        [1, 2, 4, 5],
+        [1, 3, 5, 6],
+        [2, 3, 4, 6],
+        [4, 5]
+    ]
+        
+   @test all(mbs .== mbsTrue)
+end

@@ -82,7 +82,7 @@ getB(linsolve::CachedQR, Bi) = view(linsolve.data, :, Bi)
 
 
 """
-    getResiduals(linsolve::CachedQR)
+    getResiduals(linsolve::CachedQR, Bi)
 
 Return the residuals B̂ = B-Ax for the problem A*x = B  where A = data[:, Ai] and B = data[:, Bi].
 """
@@ -92,8 +92,8 @@ getResiduals(linsolve::CachedQR, Bi) =  view(linsolve.residuals, axes(getB(linso
 """
     x = solve!(linsolve::CachedQR, Ai, Bi)
 
-Return x for the problem A*x = B for x where A = data[:, Ai] and B = data[:, Bi].
-    """
+Return x for the problem A*x = B for x where A = data[:, Ai] and B = data[:, Bi]. data is the matrix intially passed to the CachedQR function. 
+"""
 function solve!(linsolve::CachedQR, Ai, Bi)
     
     if length(Ai) > size(linsolve.data,1)
@@ -143,143 +143,41 @@ function solve!(linsolve::CachedQR, Ai, Bi)
 end
 
 
-"""
-β = householderReflector(v,x)
-
-Function to compute a Householder reflector for a vector x. 
-
-The resulting vector is stored in v, which should be initialized as a vector the same length as x. Additionally β = 2/dot(v,v) is returned. This is useful as the Householder Matrix that performs the reflection takes the form P = I - βvvᵀ. The algorithm is adapted from Algorithm 5.1.1 in [1].
-
-1. Golub, G. H. & Van Loan, C. F. Matrix Computations. (The Johns Hopkins University Press, Baltimore, 2013).
-"""
-function householderReflector(v, x)
-    
-    x₁ = first(x)
-    σ = dot(x,x) - x₁^2
-    
-    if iszero(σ)
-        return ifelse(x₁ ≥ 0, 0, -2)
-    end
-    
-    μ = sqrt(x₁^2 + σ)
-    
-    if x₁ ≤ 0
-        v₁ = x₁ - μ
-    else
-        v₁ = -σ/(x₁ + μ)
-    end
-    
-    v[1] = 1
-    
-    #rdiv!() ?
-    for i in Iterators.drop(eachindex(x),1)
-        v[i] = x[i] / v₁
-    end
-    
-    
-    return 2v₁^2 / (σ + v₁^2)
-end
-        
-        
-#TODO Don't recompute the QR from scratch
-# """
-#     addcolumn(linsolve, column::Int, columnSetName; runSolve=true)
-
-# Add a column to A or B and compute the new solution to Ax=b.
-
-# The `columnSetName` needs to be either `:Ai` or `:Bi` corresponding to the columns indices stored in `linsolve`. If the column is in the other set, then it will be removed from the other set. For example, if Ai = [1,3,5] and Bi = [6,8,9] and we add column 8 to Ai, it will be removed from Bi. The new `x` can be obtained using @[ref](solution). 
-
-# Set runSolve to not solve for the new solution.
-# """
-# function addcolumn(linsolve, column, columnSetName; runSolve=true)
-        
-#     columnSet = getproperty(linsolve, columnSetName)
-        
-#     #Check if column is already in columnSet
-#     if insorted(column, columnSet)
-#         return nothing
-#     end
-    
-#     #If column is in the other column set, remove it 
-#     otherColumnSetName = columnSetName == :Ai ? :Bi : :Ai    
-#     deletecolumn(linsolve, column, otherColumnSetName; runSolve=false)
-    
-    
-#     #Now we can add the column
-#     i = searchsortedfirst(columnSet, column)
-#     insert!(columnSet, i, column)
-    
-#     #And find the new solution
-#     if runSolve
-#         #If we are adding a column to Ai, then we need to recompute the QR factorization
-#         solve!(linsolve, Ai, Bi)
-#     end
-    
-#     return nothing
-# end
-
+#TODO Eventually it would be nice to not recompute the decompostion from scratch every time. There are methods to quicky update if a row/column is added/removed.
 
 # """
-#     deletecolumn(linsolve, column::Int, columnSetName; runSolve=true)
+# β = householderReflector(v,x)
 
-# Delete the column from A or B and compute the new solution to Ax=b.
+# Function to compute a Householder reflector for a vector x. 
 
-# The `columnSetName` needs to be either `:Ai` or `:Bi` corresponding to the columns indices stored in `linsolve`
+# The resulting vector is stored in v, which should be initialized as a vector the same length as x. Additionally β = 2/dot(v,v) is returned. This is useful as the Householder Matrix that performs the reflection takes the form P = I - βvvᵀ. The algorithm is adapted from Algorithm 5.1.1 in [1].
 
-# Set runSolve to not solve for the new solution.
+# 1. Golub, G. H. & Van Loan, C. F. Matrix Computations. (The Johns Hopkins University Press, Baltimore, 2013).
 # """
-# function deletecolumn(linsolve, column, columnSetName; runSolve=true)
+# function householderReflector(v, x)
     
-#     columnSet = getproperty(linsolve, columnSetName) 
+#     x₁ = first(x)
+#     σ = dot(x,x) - x₁^2
     
-#     #Column is not in columnSet
-#     if !insorted(column, columnSet)
-#         return nothing
+#     if iszero(σ)
+#         return ifelse(x₁ ≥ 0, 0, -2)
 #     end
-
-#     i = searchsortedfirst(columnSet, column)
-#     deleteat!(columnSet, i)
-
-#     if runSolve
-#         solve!(linsolve)
+    
+#     μ = sqrt(x₁^2 + σ)
+    
+#     if x₁ ≤ 0
+#         v₁ = x₁ - μ
+#     else
+#         v₁ = -σ/(x₁ + μ)
 #     end
-
-#     return nothing
-# end
-
-
-
-
-
-# #TODO the columns indices should  not be ordered to make QR update easier 
-# function incrementQR(linsolve, column)
-
-#     originalColumnCount = length(linsolve.Ai)
-
-#     #Get the QRCompact matrix
-#     QRCompact = view(linsolve.QRCompact, axes(linsolve.Ai)...)
-
-#     #Copy the new column to the right of QRCompact in the buffer [QRCompact 0 Anew]
-#     #We're assuming A will never have all the columns in data
-#     Anew = view(linsolve.QRCompact, :, originalColumnCount+2)
-#     copyto!(Anew,  view(linsolve.data,:,column))
-
-#     #Use QRCompact to get Qᵀ and multiply by Anew, overwriting Anew
-#     LAPACK.ormqr!(linsolve.workspaceQᵀB, 'L', 'T', QRCompact, Anew)
-
-
-#     addcolumn(linsolve, column, :Ai; runSolve=false)
-
-#     #Get the location for where the column is inserted
-#     n = searchsortedfirst(linsolve.Ai, column)
-
-
-#     #Shift the columns in QRCompact to make room for new column
-#     @views copyto!(linsolve.QRCompact[:, n+1:end], linsolve.QRCompact[:, n:end-1])
-
-#     Vnew = view(linsolve.QRCompact, :, n)
-#     householderReflector(Vnew, Anew)
-
-
-#     #Zero out subdiagonal of new column
+    
+#     v[1] = 1
+    
+#     #rdiv!() ?
+#     for i in Iterators.drop(eachindex(x),1)
+#         v[i] = x[i] / v₁
+#     end
+    
+    
+#     return 2v₁^2 / (σ + v₁^2)
 # end

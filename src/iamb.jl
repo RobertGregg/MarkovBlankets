@@ -1,30 +1,30 @@
 #The Incremental Association Markov Blanket (IAMB) algorithm
 #This is the "fast" version which adds multiple top variables into the markov blanket in the hope that fewer conditional independence tests will be performed.
 
+#In general target refers to the variable whose markov blanket we are trying to determine and candidate refers to a variable not in the markov blanket that is being tested to see if it should be in the markov blanket. 
+
 ##################################################################
 # Main Function
 ##################################################################
 
 """
-    fastiamb(data; α, maxMB, growthStepSize, verbose, showProgress, parallel)
+    fastiamb(data; α, maxMB, growthStepSize, showProgress, parallel)
 
 The Incremental Association Markov Blanket (IAMB) algorithm. Determines a Markov Blanket for each variable in the data.
 
 Assumes that data rows are observations and columns are variables.
 
 Options:
-    - α: significance threshold for conditional independence test.
-    - maxMB: maximum size allowed for markov blanket.
-    - growthStepSize: maximum number of variables added each iteration.
-    - verbose: print information about status of algorithm.
-    - showProgress: display a progress bar.
-    - parallel: use multi-threading
+- α: significance threshold for conditional independence test.
+- maxMB: maximum size allowed for markov blanket.
+- growthStepSize: maximum number of variables added each iteration.
+- showProgress: display a progress bar.
+- parallel: use multi-threading
 """
 function fastiamb(data::AbstractMatrix{T};
     α=0.05,
     maxMB=16,
     growthStepSize=2,
-    verbose=false,
     showProgress=true,
     parallel=true
     ) where T
@@ -69,8 +69,8 @@ function fastiamb(data::AbstractMatrix{T};
             dv.targetIndex = targetIndex
             
             
-            GrowingPhase!(dv; verbose)
-            mb = ShrinkingPhase!(dv; verbose)
+            GrowingPhase!(dv)
+            mb = ShrinkingPhase!(dv)
             
             #Put the buffer back
             put!(channel, dv)
@@ -84,8 +84,8 @@ function fastiamb(data::AbstractMatrix{T};
         return map(1:k) do targetIndex
             next!(p)
             dv = DataViewer(data, targetIndex, α, maxMB, growthStepSize)
-            GrowingPhase!(dv; verbose)
-            mb = ShrinkingPhase!(dv; verbose)
+            GrowingPhase!(dv)
+            mb = ShrinkingPhase!(dv)
             copy(mb)
         end
 
@@ -98,7 +98,7 @@ end
 # Growing the Markov Blanket
 ##################################################################
 
-function GrowingPhase!(dv; verbose)
+function GrowingPhase!(dv)
 
 
     #Get the initial markov blanket and return boolean to check if any variables could be added
@@ -112,7 +112,6 @@ function GrowingPhase!(dv; verbose)
         #Adds the next set of variables to the markov blanket until no more can be added
         variableAdded = getNextMB!(dv)
 
-        #TODO move to while condition?
         #Stopping criteria:
         #1. no new variables were added to mb
         #2. the only variable not in the Markov Blanket is the target variable
@@ -129,12 +128,12 @@ end
 # Skrinking the Markov Blanket
 ##################################################################
 
-function ShrinkingPhase!(dv; verbose)
+function ShrinkingPhase!(dv)
 
     targetAndCandidateIndices = [0, dv.targetIndex]
 
     #Loop through all mb variables
-    #Test is removing one leads to target being conditionally dependent 
+    #Test if removing a mb variable leads to target being conditionally dependent 
     for candidateIndex in dv.markovBlanket
 
         targetAndCandidateIndices[1] = candidateIndex
@@ -154,10 +153,6 @@ function ShrinkingPhase!(dv; verbose)
         end
     end
 
-    if verbose
-        println("Markov Blanket for $(dv.targetIndex): $(dv.markovBlanket)")
-    end
-
     return dv.markovBlanket
 end
 
@@ -170,10 +165,12 @@ function getInitialMB!(dv)
     variableAdded = false
    
     #Populate topCandidates
+    #There the conditioning set is empty so we can input the data directly into the correlation test
     for candidateIndex in candidateIndices(dv)
 
         candidate = view(dv.linsolve.data,:,candidateIndex)
         pvalue = correlationTest(target(dv), candidate)
+        #Populates a dictionary (dv.topCandidates) with the candidates that have the lowest p-value
         insertIfTopCandidate!(dv, candidateIndex, pvalue)
     end
 
@@ -191,6 +188,7 @@ function getInitialMB!(dv)
 end
 
 
+#This gets a little confusing because the indices of the residuals do not match the indices of the data (the markov blanket variables and target are skipped)
 function getNextMB!(dv)
     
     variableAdded = false
